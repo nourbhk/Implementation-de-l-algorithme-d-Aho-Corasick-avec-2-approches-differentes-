@@ -3,173 +3,194 @@
 #include <string.h>
 #include "file.h"
 
-#define TABLE_SIZE 37 // Prime number for hash table capacity
+#define ALPHABET_SIZE 256
 
-// Hash Table Entry
-typedef struct _HashEntry {
-    char key;
-    struct _Node *value; // The child node
-    struct _HashEntry *next;
-} HashEntry;
+//nœud de la liste chaînée pour les transitions
+typedef struct HashNode {
+    unsigned char key;      // Caractère
+    int value;              // État destination
+    struct HashNode *next;  // Suivant dans la liste
+} HashNode;
 
-// Node with Hash Table
-typedef struct _Node {
-    HashEntry *buckets[TABLE_SIZE];
-    struct _Node *suppleant; // Failure link
-    int is_final;
-    int word_length;
-} Node;
+typedef struct {
+    int maxNode, nextNode;
+    HashNode **trans;       // trans[état] = liste chaînée des transitions
+    int *supply;
+    int *wordCount;
+} *Trie;
 
-// --- Hash Table Helpers ---
-
-unsigned int hash(char key) {
-    return ((unsigned char)key) % TABLE_SIZE;
-}
-
-// Get transition for char c
-Node* getTransition(Node *n, char c) {
-    unsigned int h = hash(c);
-    HashEntry *e = n->buckets[h];
-    while (e != NULL) {
-        if (e->key == c) {
-            return e->value;
-        }
-        e = e->next;
+// Récupérer une transition (retourne -1 si inexistante)
+int getTransition(Trie t, int state, unsigned char c) {
+    HashNode *node = t->trans[state];
+    while (node) {
+        if (node->key == c) return node->value;
+        node = node->next;
     }
-    return NULL;
+    return -1;
 }
 
-// Add transition for char c -> target
-void addTransition(Node *n, char c, Node *target) {
-    unsigned int h = hash(c);
-    HashEntry *new_entry = (HashEntry*)malloc(sizeof(HashEntry));
-    if (!new_entry) {
-        perror("Memory error");
-        exit(EXIT_FAILURE);
-    }
-    new_entry->key = c;
-    new_entry->value = target;
-    new_entry->next = n->buckets[h]; // Insert at head
-    n->buckets[h] = new_entry;
-}
-
-// --- Trie Functions ---
-
-Node* createNode() {
-    Node *n = (Node*)malloc(sizeof(Node));
-    if (!n) {
-        perror("Memory allocation error");
-        exit(EXIT_FAILURE);
-    }
-    for (int i = 0; i < TABLE_SIZE; i++) {
-        n->buckets[i] = NULL;
-    }
-    n->suppleant = NULL;
-    n->is_final = 0;
-    n->word_length = 0;
-    return n;
-}
-
-Node* createTrie(int max_nodes) {
-    return createNode();
-}
-
-void insertInTrie(Node *root, const char *word) {
-    Node *curr = root;
-    int len = 0;
-    for (const char *p = word; *p != '\0'; p++) {
-        char c = *p;
-        Node *next = getTransition(curr, c);
-        if (next == NULL) {
-            next = createNode();
-            addTransition(curr, c, next);
-        }
-        curr = next;
-        len++;
-    }
-    curr->is_final = 1;
-    curr->word_length = len;
-}
-
-void computeSuppleants(Node *root) {
-    Queue *q = createQueue();
+// Définir une transition
+void setTransition(Trie t, int state, unsigned char c, int dest) {
+    HashNode *node = malloc(sizeof(HashNode));
+    if (!node) { perror("malloc hashnode"); exit(1); }
     
-    // Initialize root's children and enqueue them
-    for (int i = 0; i < TABLE_SIZE; i++) {
-        HashEntry *e = root->buckets[i];
-        while (e != NULL) {
-            // e->value is a child of root
-            e->value->suppleant = root;
-            enqueue(q, e->value);
-            e = e->next;
-        }
-    }
+    node->key = c;
+    node->value = dest;
+    node->next = t->trans[state];  // Insertion en tête
+    t->trans[state] = node;
+}
 
-    while (!isQueueEmpty(q)) {
-        Node *r = (Node*)dequeue(q);
+// Libérer la liste chaînée d'un état
+void freeHashList(HashNode *head) {
+    while (head) {
+        HashNode *temp = head;
+        head = head->next;
+        free(temp);
+    }
+}
+
+Trie createTrie(int maxNode) {
+    Trie t = malloc(sizeof(*t));
+    if (!t) { perror("malloc trie"); exit(1); }
+    
+    t->maxNode = maxNode;
+    t->nextNode = 1;
+    
+    // Allocation du tableau de listes chaînées
+    t->trans = calloc(maxNode, sizeof(HashNode*));
+    if (!t->trans) { perror("calloc trans"); exit(1); }
+    
+    t->supply = calloc(maxNode, sizeof(int));
+    if (!t->supply) { perror("calloc supply"); exit(1); }
+    
+    t->wordCount = calloc(maxNode, sizeof(int));
+    if (!t->wordCount) { perror("calloc wordCount"); exit(1); }
+    
+    return t;
+}
+
+void freeTrie(Trie t) {
+    if (!t) return;
+    
+    if (t->trans) {
+        for (int i = 0; i < t->nextNode; i++) {
+            freeHashList(t->trans[i]);
+        }
+        free(t->trans);
+    }
+    
+    free(t->supply);
+    free(t->wordCount);
+    free(t);
+}
+
+void insertInTrie(Trie t, unsigned char *w) {
+    int state = 0;
+    
+    for (; *w; w++) {
+        int next = getTransition(t, state, *w);
         
-        // Iterate over all children of r
-        for (int i = 0; i < TABLE_SIZE; i++) {
-            HashEntry *e = r->buckets[i];
-            while (e != NULL) {
-                char a = e->key;
-                Node *u = e->value; // child via 'a'
-                
-                enqueue(q, u);
-                
-                Node *v = r->suppleant;
-                // Walk up failure links until we find transition 'a' or hit root
-                while (v != root && getTransition(v, a) == NULL) {
-                    v = v->suppleant;
-                }
-                
-                Node *fail = getTransition(v, a);
-                if (fail != NULL) {
-                    u->suppleant = fail;
-                } else {
-                    // v is root and has no transition 'a'
-                    u->suppleant = root;
-                }
-                
-                // Inherit final state logic matches ac-matrice?
-                // if (u->suppleant->is_final) ...
-                
-                e = e->next;
+        if (next == -1) {
+            if (t->nextNode >= t->maxNode) {
+                fprintf(stderr, "Error: Trie overflow (maxNode=%d)\n", t->maxNode);
+                exit(1);
             }
+            next = t->nextNode++;
+            setTransition(t, state, *w, next);
+        }
+        
+        state = next;
+    }
+    
+    t->wordCount[state]++;
+}
+
+void computeSupplyLinks(Trie t) {
+    Queue q = createQueue(t->nextNode);
+    
+    //parcourir les transitions de la racine
+    HashNode *node = t->trans[0];
+    while (node) {
+        Enfiler(q, node->value);
+        t->supply[node->value] = 0;
+        node = node->next;
+    }
+    
+    // BFS
+    while (!isEmptyQueue(q)) {
+        int state = Defiler(q);
+        
+        // Parcourir toutes les transitions de cet état
+        HashNode *child_node = t->trans[state];
+        while (child_node) {
+            unsigned char c = child_node->key;
+            int child = child_node->value;
+            
+            Enfiler(q, child);
+            
+            // Calculer le suppléant
+            int sup = t->supply[state];
+            while (sup != 0 && getTransition(t, sup, c) == -1) {
+                sup = t->supply[sup];
+            }
+            
+            int sup_trans = getTransition(t, sup, c);
+            t->supply[child] = (sup_trans != -1 && sup_trans != child) 
+                               ? sup_trans : 0;
+            
+            // Propager les compteurs
+            t->wordCount[child] += t->wordCount[t->supply[child]];
+            
+            child_node = child_node->next;
         }
     }
+    
     freeQueue(q);
 }
 
-int search(Node *root, const char *text) {
-    Node *curr = root;
-    int count = 0;
+int searchAhoCorasick(Trie t, unsigned char *text) {
+    int count = 0, state = 0;
     
-    for (int i = 0; text[i] != '\0'; i++) {
-        char c = text[i];
+    for (; *text; text++) {
+        unsigned char c = *text;
         
-        while (curr != root && getTransition(curr, c) == NULL) {
-            curr = curr->suppleant;
+        // Suivre les suppléants
+        while (state != 0 && getTransition(t, state, c) == -1) {
+            state = t->supply[state];
         }
         
-        Node *next = getTransition(curr, c);
-        if (next != NULL) {
-            curr = next;
-        } else {
-            curr = root;
+        int next = getTransition(t, state, c);
+        if (next != -1) {
+            state = next;
         }
         
-        // Check matches
-        Node *temp = curr;
-        while (temp != root) {
-            if (temp->is_final) {
-                count++;
-            }
-            temp = temp->suppleant;
-            if (temp == NULL) break;
-        }
+        count += t->wordCount[state];
     }
+     
     return count;
+}
+
+char* readFile(const char *filename, long *size) {
+    FILE *f = fopen(filename, "rb");
+    if (!f) { perror(filename); exit(1); }
+    
+    fseek(f, 0, SEEK_END);
+    *size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    
+    char *buffer = malloc(*size + 1);
+    if (!buffer) { perror("malloc read"); exit(1); }
+    
+    size_t read = fread(buffer, 1, *size, f);
+    if (read != (size_t)*size) {
+        fprintf(stderr, "Error reading %s\n", filename);
+        exit(1);
+    }
+    
+    buffer[*size] = '\0';
+    fclose(f);
+    
+    return buffer;
 }
 
 int main(int argc, char *argv[]) {
@@ -177,66 +198,34 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "Usage: %s <words_file> <text_file>\n", argv[0]);
         return 1;
     }
-
-    const char *words_file = argv[1];
-    const char *text_file = argv[2];
-
-    Node *root = createTrie(0);
-    FILE *f_words = fopen(words_file, "r");
-    if (!f_words) {
-        perror("Error opening words file");
-        return 1;
-    }
-
-    char buffer[2048];
-    while (fgets(buffer, sizeof(buffer), f_words)) {
-        size_t len = strlen(buffer);
-        if (len > 0 && buffer[len - 1] == '\n') {
-            buffer[len - 1] = '\0';
-            len--;
-        }
-        if (len > 0 && buffer[len - 1] == '\r') {
-             buffer[len - 1] = '\0';
-             len--;
-        }
-        if (len > 0) {
-            insertInTrie(root, buffer);
-        }
-    }
-    fclose(f_words);
-
-    computeSuppleants(root);
-
-    FILE *f_text = fopen(text_file, "rb");
-    if (!f_text) {
-        perror("Error opening text file");
-        return 1;
-    }
-
-    fseek(f_text, 0, SEEK_END);
-    long fsize = ftell(f_text);
-    fseek(f_text, 0, SEEK_SET);
-
-    char *text = (char*)malloc(fsize + 1);
-    if (!text) {
-        fprintf(stderr, "Memory error reading text file\n");
-        fclose(f_text);
-        return 1;
-    }
-
-    if (fread(text, 1, fsize, f_text) != (size_t)fsize) {
-        fprintf(stderr, "Reading error\n");
-        fclose(f_text);
-        free(text);
-        return 1;
-    }
-    text[fsize] = '\0';
-    fclose(f_text);
-
-    int total_count = search(root, text);
     
-    printf("%d\n", total_count);
-
+    long wordsSize;
+    char *wordsContent = readFile(argv[1], &wordsSize);
+    
+    int wordCount = 0;
+    for (long i = 0; i < wordsSize; i++)
+        if (wordsContent[i] == '\n') wordCount++;
+    
+    Trie trie = createTrie(wordCount * 50);
+    
+    char *line = strtok(wordsContent, "\n\r");
+    while (line) {
+        if (*line) insertInTrie(trie, (unsigned char*)line);
+        line = strtok(NULL, "\n\r");
+    }
+    free(wordsContent);
+    
+    computeSupplyLinks(trie);
+    
+    long textSize;
+    char *text = readFile(argv[2], &textSize);
+    
+    int occurrences = searchAhoCorasick(trie, (unsigned char*)text);
+    
+    printf("%d\n", occurrences);
+    
     free(text);
+    freeTrie(trie);
+    
     return 0;
 }

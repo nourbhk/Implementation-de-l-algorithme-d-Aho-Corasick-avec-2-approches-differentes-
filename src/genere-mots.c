@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#define BUFFER_SIZE 8192
 
 void print_usage(const char *prog_name) {
     fprintf(stderr, "Usage: %s <count> <min_len> <max_len> <alphabet_size>\n", prog_name);
@@ -41,13 +42,28 @@ int main(int argc, char *argv[]) {
     srand(time(NULL));
 
     char base = 'a';
+    char buffer[BUFFER_SIZE];
+    int buf_pos = 0;
+
     for (long i = 0; i < count; i++) {
         int length = min_len + (rand() % (max_len - min_len + 1));
-        for (int j = 0; j < length; j++) {
-            char random_char = base + (rand() % alpha_size);
-            putchar(random_char);
+        
+        // Si le mot ne rentre pas dans le buffer, on flush
+        if (buf_pos + length + 1 > BUFFER_SIZE) {
+            fwrite(buffer, 1, buf_pos, stdout);
+            buf_pos = 0;
         }
-        putchar('\n');
+        
+        // Génération du mot dans le buffer
+        for (int j = 0; j < length; j++) {
+            buffer[buf_pos++] = base + (rand() % alpha_size);
+        }
+        buffer[buf_pos++] = '\n';
+    }
+    
+    // Flush final
+    if (buf_pos > 0) {
+        fwrite(buffer, 1, buf_pos, stdout);
     }
 
     return 0;

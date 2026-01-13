@@ -1,59 +1,53 @@
 #include "file.h"
+#include <stdlib.h>
 #include <stdio.h>
 
-Queue* createQueue() {
-    Queue *q = (Queue*)malloc(sizeof(Queue));
-    if (!q) {
-        perror("Failed to create queue");
-        exit(EXIT_FAILURE);
-    }
-    q->head = NULL;
-    q->tail = NULL;
+struct Queue {
+    int *data;
+    int front, rear, size, capacity;
+};
+
+Queue createQueue(int maxSize) {
+    Queue q = malloc(sizeof(*q));
+    if (!q) { perror("malloc queue"); exit(1); }
+    
+    q->data = malloc(maxSize * sizeof(int));
+    if (!q->data) { perror("malloc queue data"); exit(1); }
+    
+    q->front = q->size = 0;
+    q->rear = maxSize - 1;
+    q->capacity = maxSize;
     return q;
 }
 
-void enqueue(Queue *q, Element e) {
-    Cell *new_cell = (Cell*)malloc(sizeof(Cell));
-    if (!new_cell) {
-        perror("Failed to enqueue");
-        exit(EXIT_FAILURE);
-    }
-    new_cell->data = e;
-    new_cell->next = NULL;
-
-    if (q->tail != NULL) {
-        q->tail->next = new_cell;
-    }
-    q->tail = new_cell;
-    
-    if (q->head == NULL) {
-        q->head = new_cell;
+void freeQueue(Queue q) {
+    if (q) {
+        free(q->data);
+        free(q);
     }
 }
 
-Element dequeue(Queue *q) {
-    if (isQueueEmpty(q)) {
-        return NULL; 
+void Enfiler(Queue q, int value) {
+    if (q->size >= q->capacity) {
+        fprintf(stderr, "Error: Queue overflow\n");
+        exit(1);
     }
-    Cell *temp = q->head;
-    Element data = temp->data;
-
-    q->head = temp->next;
-    if (q->head == NULL) {
-        q->tail = NULL;
-    }
-
-    free(temp);
-    return data;
+    q->rear = (q->rear + 1) % q->capacity;
+    q->data[q->rear] = value;
+    q->size++;
 }
 
-int isQueueEmpty(Queue *q) {
-    return (q->head == NULL);
+int Defiler(Queue q) {
+    if (q->size == 0) {
+        fprintf(stderr, "Error: Queue underflow\n");
+        exit(1);
+    }
+    int item = q->data[q->front];
+    q->front = (q->front + 1) % q->capacity;
+    q->size--;
+    return item;
 }
 
-void freeQueue(Queue *q) {
-    while (!isQueueEmpty(q)) {
-        dequeue(q);
-    }
-    free(q);
+int isEmptyQueue(Queue q) {
+    return q->size == 0;
 }

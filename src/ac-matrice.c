@@ -5,212 +5,174 @@
 
 #define ALPHABET_SIZE 256
 
-typedef struct _Node {
-    struct _Node *transitions[ALPHABET_SIZE];
-    struct _Node *suppleant; // Failure link
-    int is_final;            // Represents end of a word (could be count or list of word IDs)
-    int word_length;         // Useful for outputting position
-} Node;
+typedef struct {
+    int maxNode, nextNode;
+    int **trans;
+    int *supply;
+    int *wordCount;
+} *Trie;
 
-// Create a new node
-Node* createNode() {
-    Node *n = (Node*)malloc(sizeof(Node));
-    if (!n) {
-        perror("Memory allocation error");
-        exit(EXIT_FAILURE);
-    }
-    for (int i = 0; i < ALPHABET_SIZE; i++) {
-        n->transitions[i] = NULL;
-    }
-    n->suppleant = NULL;
-    n->is_final = 0;
-    n->word_length = 0;
-    return n;
-}
 
-Node* createTrie(int max_nodes) {
-    // max_nodes not strictly needed for dynamic allocation unless using a pool.
-    // We will just return the root.
-    return createNode();
-}
-
-void insertInTrie(Node *root, const char *word) {
-    Node *curr = root;
-    int len = 0;
-    for (const char *p = word; *p != '\0'; p++) {
-        unsigned char index = (unsigned char)*p;
-        if (curr->transitions[index] == NULL) {
-            curr->transitions[index] = createNode();
-        }
-        curr = curr->transitions[index];
-        len++;
-    }
-    curr->is_final = 1;
-    curr->word_length = len;
-}
-
-void computeSuppleants(Node *root) {
-    Queue *q = createQueue();
+Trie createTrie(int maxNode) {
+    Trie t = malloc(sizeof(*t));
+    if (!t) { perror("malloc trie"); exit(1); }
     
-    // Initialize root's children
-    for (int i = 0; i < ALPHABET_SIZE; i++) {
-        if (root->transitions[i] != NULL) {
-            root->transitions[i]->suppleant = root;
-            enqueue(q, root->transitions[i]);
-        } else {
-            // Optimization for matrix: point nulls to root? 
-            // Or just handle nulls in search. 
-            // Standard AC usually points null transitions of root to root.
-            root->transitions[i] = root; // Be careful with this cycle if iterating recursively later!
-            // Actually, for a matrix implementation, it's often easier to make the machine "complete"
-            // by redirecting all missing root edges to root.
+    t->maxNode = maxNode;
+    t->nextNode = 1;
+    
+    int *mem = malloc(maxNode * ALPHABET_SIZE * sizeof(int));
+    if (!mem) { perror("malloc matrix"); exit(1); }
+    
+    t->trans = malloc(maxNode * sizeof(int*));
+    if (!t->trans) { perror("malloc trans"); exit(1); }
+    
+    for (int i = 0; i < maxNode; i++) {
+        t->trans[i] = mem + i * ALPHABET_SIZE;
+        for (int j = 0; j < ALPHABET_SIZE; j++) 
+            t->trans[i][j] = -1;
+    }
+    
+    t->supply = calloc(maxNode, sizeof(int));
+    if (!t->supply) { perror("calloc supply"); exit(1); }
+    
+    t->wordCount = calloc(maxNode, sizeof(int));
+    if (!t->wordCount) { perror("calloc wordCount"); exit(1); }
+    
+    return t;
+}
+
+void freeTrie(Trie t) {
+    if (!t) return;
+    if (t->trans) {
+        free(t->trans[0]);
+        free(t->trans);
+    }
+    free(t->supply);
+    free(t->wordCount);
+    free(t);
+}
+
+void insertInTrie(Trie t, unsigned char *w) {
+    int state = 0;
+    for (; *w; w++) {
+        if (t->trans[state][*w] == -1) {
+            if (t->nextNode >= t->maxNode) {
+                fprintf(stderr, "Error: Trie overflow (maxNode=%d)\n", t->maxNode);
+                exit(1);
+            }
+            t->trans[state][*w] = t->nextNode++;
+        }
+        state = t->trans[state][*w];
+    }
+    t->wordCount[state]++;
+}
+
+void computeSupplyLinks(Trie t) {
+    Queue q = createQueue(t->nextNode);
+    
+    for (int c = 0; c < ALPHABET_SIZE; c++) {
+        if (t->trans[0][c] != -1) {
+            Enfiler(q, t->trans[0][c]);
+            t->supply[t->trans[0][c]] = 0;
+        }
+    }
+    
+    while (!isEmptyQueue(q)) {
+        int state = Defiler(q);
+        
+        for (int c = 0; c < ALPHABET_SIZE; c++) {
+            int child = t->trans[state][c];
+            if (child == -1) continue;
+            
+            Enfiler(q, child);
+            
+            int sup = t->supply[state];
+            while (sup != 0 && t->trans[sup][c] == -1)
+                sup = t->supply[sup];
+            
+            t->supply[child] = (t->trans[sup][c] != -1 && t->trans[sup][c] != child) 
+                               ? t->trans[sup][c] : 0;
+            
+            t->wordCount[child] += t->wordCount[t->supply[child]];
         }
     }
 
-    while (!isQueueEmpty(q)) {
-        Node *r = (Node*)dequeue(q);
-        
-        for (int a = 0; a < ALPHABET_SIZE; a++) {
-            Node *u = r->transitions[a];
-            if (u != NULL && u != root) { // Avoid the back-links we set on root
-                // u is child of r by char a
-                enqueue(q, u);
-                
-                Node *v = r->suppleant;
-                while (v->transitions[a] == NULL) {
-                   // This loop shouldn't happen if we made the automaton complete at root, 
-                   // but if we didn't:
-                   if (v == root) break; // Should not happen if root is complete
-                   v = v->suppleant;
-                }
-                u->suppleant = v->transitions[a];
-                
-                // Inherit final state? (If "he" is fail of "she", finding "she" also found "he")
-                if (u->suppleant->is_final) {
-                    // This logic depends on counting requirements. 
-                    // For now simple boolean mark.
-                }
-            }
-        }
-    }
     freeQueue(q);
 }
 
-// Function to reset root self-loops if needed for cleanup, or just free standard way
-// But since we modified the graph to be cyclic at root for existing transitions...
-// actually, the standard 'transitions[i] = root' helps search logic.
-
-int search(Node *root, const char *text) {
-    Node *curr = root;
-    int count = 0;
-    for (int i = 0; text[i] != '\0'; i++) {
-        unsigned char index = (unsigned char)text[i];
+int searchAhoCorasick(Trie t, unsigned char *text) {
+    int count = 0, state = 0;
+    
+    for (; *text; text++) {
+        unsigned char c = *text;
+        while (state != 0 && t->trans[state][c] == -1)
+            state = t->supply[state];
         
-        // If we didn't make it a complete DFA locally, we'd loop on failure links here.
-        // But with matrix, let's stick to the traversal.
-        // If we used the "complete root" trick:
-        while (curr->transitions[index] == NULL && curr != root) { 
-             // This path strictly if we DIDN'T fill NULLs with failure moves.
-             // If we want pure Trie + Failure Links:
-             curr = curr->suppleant;
-        }
+        if (t->trans[state][c] != -1)
+            state = t->trans[state][c];
         
-        if (curr->transitions[index] != NULL) {
-            curr = curr->transitions[index];
-        } else {
-            // Must be root
-            curr = root; // redundant if we handled while loop right
-        }
-
-        // Check match
-        Node *temp = curr;
-        while (temp != root) {
-            if (temp->is_final) {
-                count++; // Found a word
-            }
-            temp = temp->suppleant; // Follow failure links to find substrings (suffix matches)
-            if (temp == NULL) break; // Safety
-        }
+        count += t->wordCount[state];
     }
+    
     return count;
 }
 
+char* readFile(const char *filename, long *size) {
+    FILE *f = fopen(filename, "rb");
+    if (!f) { perror(filename); exit(1); }
+    
+    fseek(f, 0, SEEK_END);
+    *size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    
+    char *buffer = malloc(*size + 1);
+    if (!buffer) { perror("malloc read"); exit(1); }
+    
+    size_t read = fread(buffer, 1, *size, f);
+    if (read != (size_t)*size) {
+        fprintf(stderr, "Error reading %s\n", filename);
+        exit(1);
+    }
+    
+    buffer[*size] = '\0';
+    fclose(f);
+    
+    return buffer;
+}
 
 int main(int argc, char *argv[]) {
     if (argc != 3) {
-        // Strict requirement: take ONLY two parameters. 
-        // We can print usage to stderr just in case, but output must be unrelated.
         fprintf(stderr, "Usage: %s <words_file> <text_file>\n", argv[0]);
         return 1;
     }
-
-    const char *words_file = argv[1];
-    const char *text_file = argv[2];
-
-    // 1. Build Trie from words
-    Node *root = createTrie(0); // Size arg ignore
-    FILE *f_words = fopen(words_file, "r");
-    if (!f_words) {
-        perror("Error opening words file");
-        return 1;
-    }
-
-    char buffer[2048]; // Max word length assumption
-    while (fgets(buffer, sizeof(buffer), f_words)) {
-        // Strip newline
-        size_t len = strlen(buffer);
-        if (len > 0 && buffer[len - 1] == '\n') {
-            buffer[len - 1] = '\0';
-            len--;
-        }
-        if (len > 0 && buffer[len - 1] == '\r') { // Handle Windows CRLF
-             buffer[len - 1] = '\0';
-             len--;
-        }
-        if (len > 0) {
-            insertInTrie(root, buffer);
-        }
-    }
-    fclose(f_words);
-
-    // 2. Compute Failure Links
-    computeSuppleants(root);
-
-    // 3. Read Text and Search
-    FILE *f_text = fopen(text_file, "rb"); // Binary mode to read exact bytes
-    if (!f_text) {
-        perror("Error opening text file");
-        return 1;
-    }
-
-    // Determine file size
-    fseek(f_text, 0, SEEK_END);
-    long fsize = ftell(f_text);
-    fseek(f_text, 0, SEEK_SET);
-
-    char *text = (char*)malloc(fsize + 1);
-    if (!text) {
-        fprintf(stderr, "Memory error reading text file\n");
-        fclose(f_text);
-        return 1;
-    }
-
-    if (fread(text, 1, fsize, f_text) != (size_t)fsize) {
-        fprintf(stderr, "Reading error\n");
-        fclose(f_text);
-        free(text);
-        return 1;
-    }
-    text[fsize] = '\0';
-    fclose(f_text);
-
-    // 4. Run Search
-    int total_count = search(root, text);
     
-    // 5. Output ONLY the number
-    printf("%d\n", total_count);
-
-    // Cleanup usually desired but OS does it.
+    long wordsSize;
+    char *wordsContent = readFile(argv[1], &wordsSize);
+    
+    int wordCount = 0;
+    for (long i = 0; i < wordsSize; i++)
+        if (wordsContent[i] == '\n') wordCount++;
+    
+    Trie trie = createTrie(wordCount * 50);
+    
+    char *line = strtok(wordsContent, "\n\r");
+    while (line) {
+        if (*line) insertInTrie(trie, (unsigned char*)line);
+        line = strtok(NULL, "\n\r");
+    }
+    free(wordsContent);
+    
+    computeSupplyLinks(trie);
+    
+    long textSize;
+    char *text = readFile(argv[2], &textSize);
+    
+    int occurrences = searchAhoCorasick(trie, (unsigned char*)text);
+    
+    printf("%d\n", occurrences);
+    
     free(text);
+    freeTrie(trie);
+    
     return 0;
 }
