@@ -25,7 +25,7 @@ x = np.arange(len(pivot.index))
 width = 0.35
 
 ax1.bar(x - width/2, pivot['matrice'], width, label='Matrice', color='#3498db', edgecolor='black')
-ax1.bar(x + width/2, pivot['hachage'], width, label='Hachage', color='#e74c3c', edgecolor='black')
+ax1.bar(x + width/2, pivot['liste-chainee'], width, label='Liste chaînée', color='#e74c3c', edgecolor='black')
 
 ax1.set_xlabel('Alphabet')
 ax1.set_ylabel('Temps moyen (s)')
@@ -41,7 +41,7 @@ ax2 = axes[0, 1]
 word_ranges = sorted(df['word_range'].unique(), key=lambda x: int(x.split('-')[0]))
 
 for alpha in sorted(df['alphabet'].unique()):
-    for impl in ['matrice', 'hachage']:
+    for impl in ['matrice', 'liste-chainee']:
         subset = df[(df['alphabet'] == alpha) & (df['implementation'] == impl)]
         times = [subset[subset['word_range'] == wr]['time_seconds'].mean() for wr in word_ranges]
         
@@ -70,25 +70,25 @@ sns.heatmap(hm_mat, annot=True, fmt='.3f', cmap='YlOrRd', ax=ax3,
             cbar_kws={'label': 'Temps (s)'})
 ax3.set_title('Matrice - Temps d\'exécution')
 
-# GRAPHIQUE 4 : Heatmap Hachage
+# GRAPHIQUE 4 : Heatmap Liste chaînée
 ax4 = axes[1, 1]
 
-hm_hash = df[df['implementation'] == 'hachage'].pivot_table(
+hm_hash = df[df['implementation'] == 'liste-chainee'].pivot_table(
     index='word_range', columns='alphabet', values='time_seconds'
 )
 
 sns.heatmap(hm_hash, annot=True, fmt='.3f', cmap='YlOrRd', ax=ax4, 
             cbar_kws={'label': 'Temps (s)'})
-ax4.set_title('Hachage - Temps d\'exécution')
+ax4.set_title('Liste chaînée - Temps d\'exécution')
 
 
 plt.tight_layout()
 plt.savefig('results/benchmark_analysis.png', dpi=300, bbox_inches='tight')
 
 total_mat = df[df['implementation'] == 'matrice']['time_seconds'].sum()
-total_hash = df[df['implementation'] == 'hachage']['time_seconds'].sum()
+total_hash = df[df['implementation'] == 'liste-chainee']['time_seconds'].sum()
 
 print(f"\nTemps total Matrice : {total_mat:.4f}s")
-print(f"Temps total Hachage : {total_hash:.4f}s")
+print(f"Temps total Liste chaînée : {total_hash:.4f}s")
 
 plt.show()

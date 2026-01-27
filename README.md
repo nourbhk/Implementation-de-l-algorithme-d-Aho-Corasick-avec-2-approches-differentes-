@@ -1,6 +1,6 @@
 # TP Algorithmique du Texte - Aho-Corasick
 
-Implémentation de l'algorithme d'Aho-Corasick en C avec deux variantes : matrice de transitions et table de hachage.
+Implémentation de l'algorithme d'Aho-Corasick en C avec deux variantes : matrice de transitions et listes chaînées d'adjacence.
 
 ---
 
@@ -11,7 +11,7 @@ TP3-ufr/
 │   ├── genere-texte.c       # Générateur de textes aléatoires
 │   ├── genere-mots.c        # Générateur de mots aléatoires
 │   ├── ac-matrice.c         # Aho-Corasick avec matrice de transitions
-│   ├── ac-hachage.c         # Aho-Corasick avec table de hachage
+│   ├── ac-liste-chainee.c   # Aho-Corasick avec listes chaînées
 │   ├── file.c               # File (queue) pour le BFS
 │   └── benchmark.c          # Programme de benchmarking automatisé
 │
@@ -46,7 +46,7 @@ Cela génère :
 - `genere-texte`
 - `genere-mots`
 - `ac-matrice`
-- `ac-hachage`
+- `ac-liste-chainee`
 - `benchmark`
 
 ### Nettoyer
@@ -122,7 +122,7 @@ Recherche un ensemble de mots dans un texte et compte le nombre total d'occurren
 **Syntaxe :**
 ```bash
 ./ac-matrice <fichier_mots> <fichier_texte>
-./ac-hachage <fichier_mots> <fichier_texte>
+./ac-liste-chainee <fichier_mots> <fichier_texte>
 ```
 
 **Exemples :**
@@ -130,8 +130,8 @@ Recherche un ensemble de mots dans un texte et compte le nombre total d'occurren
 # Avec implémentation matrice
 ./ac-matrice mots.txt texte.txt
 
-# Avec implémentation hachage
-./ac-hachage mots.txt texte.txt
+# Avec implémentation liste chaînée
+./ac-liste-chainee mots.txt texte.txt
 ```
 
 **Paramètres :**
@@ -184,4 +184,4 @@ Le script Python `analyze.py` génère :
   - Performance globale par alphabet
   - Impact de la longueur des mots
   - Heatmaps des temps d'exécution
-  - Comparaison Matrice vs Hachage
+  - Comparaison Matrice vs Liste chaînée

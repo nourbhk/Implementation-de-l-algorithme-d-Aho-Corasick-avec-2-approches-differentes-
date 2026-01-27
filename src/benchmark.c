@@ -79,13 +79,13 @@ int main() {
             fprintf(csv, "%d,%d,%d,matrice,%.6f,%d\n", alpha, min, max, time_seconds, occurrences);
             fflush(csv);
             
-            // Test ac-hachage
+            // Test ac-liste-chainee
             snprintf(temp_out, sizeof(temp_out), "results/temp_hash.txt");
-            snprintf(cmd, sizeof(cmd), "./ac-hachage %s %s > %s 2>/dev/null", 
+            snprintf(cmd, sizeof(cmd), "./ac-liste-chainee %s %s > %s 2>/dev/null", 
                      words_file, text_file, temp_out);
             time_seconds = run_and_measure(cmd);
             occurrences = read_result(temp_out);
-            fprintf(csv, "%d,%d,%d,hachage,%.6f,%d\n", alpha, min, max, time_seconds, occurrences);
+            fprintf(csv, "%d,%d,%d,liste-chainee,%.6f,%d\n", alpha, min, max, time_seconds, occurrences);
             fflush(csv);
         }
     }
